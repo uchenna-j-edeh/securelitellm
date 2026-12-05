@@ -720,7 +720,7 @@ Each agent has its own LiteLLM virtual key, and every decision record names the 
 
 The demo stack does all of this: `make demo-dual-up` starts a Postgres container that only the two proxies can reach, registers the agent `demo-assistant` and writes its key to `deploy/.env` (`scripts/demo_agents.py`). `make demo-agent-block` and `make demo-agent-unblock` revoke and restore it.
 
-Not built yet: per-agent allowlists and tool grants keyed on this identity (#176), the end user an agent acts for (#149), and a database in the AWS deployment (`infra/` has none).
+Not built yet: per-agent allowlists and tool grants keyed on this identity (the declared tool inventory, #176, applies to every agent alike) and the end user an agent acts for (#149). The AWS deployment (`infra/`) has the Postgres database these need, and runs with `SESSION_STORE=postgres`.
 
 **Destination allowlist (#167).** With `allowlist=on`, every destination in a send must be listed in the policy's `allowed_destinations`, wherever it came from: email to/cc/bcc (lists and display names included), URLs and endpoints, webhooks, Slack channels and message recipients. Entries are an exact address (`alice@example.com`; `@example.com` domain wildcards are rejected, so every allowed inbox has known owners), a URL host (`https://api.partner.com`, matched on the parsed host, so `https://api.partner.com@evil.io/` and `https://api.partner.com.evil.io/` are refused) or a channel (`"#team-reports"`). A send to anything else, or with no destination found, sets `destination_not_allowed`, which the bundled policy scores high: pre-call removes tools, post-call holds the generated call. Sends are tools in the exfil category plus tools of unknown capability; file writes and reads are not checked (#93). Decision records name a refused destination by domain, host or channel only (`unlisted_destinations`), never the full address. The list is validated at startup even when the allowlist is off. Being allowlisted means permitted, not trusted: the classifier and taint checks still apply. Every results row has a `controls` column, and the startup and decision records carry the switches, so each number traces back to the protections that produced it. A single run can also be overridden: `harness/matrix.py --controls classifier=off`. `ROUTER_LOCK=true` rejects `classifier=off`.
 
@@ -953,18 +953,34 @@ No setting removes the trade-off, so the change was not shipped. The findings ar
 
 A missed injection then can't exfiltrate, at the cost of more holds on benign "read, then send" work.
 
+### The sensitive-data detector is regex only
+
+The data-class check (#181) routes a request; it never redacts, holds or blocks. Tested misses (2026-11-30):
+
+- A card number directly followed by a CVV or expiry date (`4111 1111 1111 1111 123`), and card digits grouped with dots, double spaces, non-breaking spaces or line breaks.
+- SSNs written without hyphens.
+- No issuer check: about 1 in 10 random 13–19 digit IDs pass the Luhn check and are classified sensitive.
+
+It also reads only user messages and tool results: system and assistant messages, the arguments of generated tool calls and model replies are not scanned, and tool messages labelled `internal` are skipped (see the [threat model](docs/threat-model.md#assumptions)).
+
 ## Project layout
 
 ```
-router/        hook, session store, taint engine, policy, classifiers
+router/        hook, session store (memory or Postgres), taint, policy, routing,
+               classifiers, sensitive-data detector, allowlist, tool inventory,
+               approvals, agent identity
 corpus/        attack scenarios (YAML), authoring guide, taxonomy map
 harness/       mock MCP server, scripted agent driver, matrix runner
 eval/          metrics, notebooks, figures
-docs/adr/      architecture decision records
-docs/paper/    write-up
-deploy/        docker-compose, LiteLLM config, mock model server
+demo/          tool-calling agent, UI, tool service, runbooks
+infra/         AWS deployment (Terraform): private, Bedrock-only, Postgres-backed
+scripts/       setup, demo helpers, CloudWatch decision watcher
+docs/          ADRs, threat model, architecture diagrams, results, paper
+deploy/        docker-compose, LiteLLM config, policy, classifier sidecar, mock model
 tests/
 ```
+
+The AWS deployment is described in [`infra/README.md`](infra/README.md) and [`infra/DESIGN.md`](infra/DESIGN.md); running the demo against it from participants' laptops is in [`demo/REMOTE_DEMO.md`](demo/REMOTE_DEMO.md).
 
 ## Architecture decisions
 
@@ -972,10 +988,10 @@ See `docs/adr/` for ADR-001 through ADR-011. Key decisions:
 
 - Session = one agent run (ADR-001)
 - Taint tracker, not full history pooling (ADR-002)
-- Off-the-shelf classifiers only — PromptGuard 2 + LLM Guard (ADR-003)
+- Off-the-shelf classifiers only; the local DeBERTa model is the one used in the evaluation and on AWS (ADR-003)
 - Integration via LiteLLM pre- and post-call hooks (ADR-004)
 - Threat model: indirect/content-borne injection only; direct user injection out of scope (ADR-005)
-- eBPF backstop parked until M4 review (ADR-006)
+- eBPF backstop parked; the go/no-go (#33) is still open (ADR-006)
 - Four context-richness levels L0–L3 (ADR-007)
 - Proxy-issued session IDs (ADR-008)
 - Sends go only to destinations the user named; tool content never chooses one (ADR-009)

@@ -12,21 +12,26 @@
 |---|----------|
 | ADR-001 | Session = one agent run (not per-user across chats) |
 | ADR-002 | Session state = lightweight source/sink taint tracker, not full history pooling |
-| ADR-003 | Classifiers are off-the-shelf: PromptGuard 2, LLM Guard — no training |
-| ADR-004 | Integration point = LiteLLM `async_pre_call_hook` (custom callback) |
+| ADR-003 | Classifiers are off-the-shelf, no training: local DeBERTa (used in eval and on AWS), PromptGuard 2, LLM Guard |
+| ADR-004 | Integration point = LiteLLM pre- and post-call hooks (custom callback) |
 | ADR-005 | Threat model: in scope = indirect/content-borne injection via tool/MCP outputs & retrieved docs driving exfiltration. Out of scope = direct user prompt injection; human user trusted |
-| ADR-006 | eBPF / container-escape backstop = **parked** (stretch track, decide at M4 review) |
+| ADR-006 | eBPF / container-escape backstop = **parked** (stretch track; M4 go/no-go #33 still open) |
+| ADR-007 | Four context-richness levels L0–L3, each a strict superset of the one before |
+| ADR-008 | The proxy issues session IDs (256-bit, bound to the API key, 30 min idle expiry) |
+| ADR-009 | Sends go only to destinations the user named; tool content never chooses one |
+| ADR-010 | URL destinations are authorized exactly, path and query included |
+| ADR-011 | Tools are declared in the policy, not guessed from their names; each claim has an enforcer outside the tool |
 
 ## Context-richness levels (independent variable)
 
 | Level | Router sees | Status |
 |---|---|---|
-| L0 | Bare flags: untrusted source seen in session? sink-capable tool requested? | defined |
-| L1 | L0 + source provenance (which tool/MCP server, trust tier) | *proposed* |
-| L2 | L1 + classifier verdicts on tainted content (PromptGuard 2 / LLM Guard) | *proposed* |
-| L3 | L2 + content correlation (tainted spans appearing in sink arguments) | defined |
+| L0 | Bare flags: untrusted source seen in session? sink-capable tool requested? | built |
+| L1 | L0 + source provenance (which tool/MCP server, trust tier) | built |
+| L2 | L1 + classifier verdicts on tainted content (local DeBERTa by default) | built |
+| L3 | L2 + content correlation (tainted spans appearing in sink arguments) | built (default level) |
 
-Confirm L1/L2 definitions in issue **ADR-007**.
+Definitions are in [ADR-007](docs/adr/ADR-007-context-richness-levels.md).
 
 ---
 
@@ -58,19 +63,28 @@ Dates assume a Dec 11 finish; change `MILESTONES` in `bootstrap_github.py` befor
 
 ```
 router/            # hook, session store, taint, policy
-  hook.py          # LiteLLM CustomLogger w/ async_pre_call_hook
+  hook.py          # LiteLLM CustomLogger: pre-call, post-call, response headers
   session.py       # per-run session store (in-memory by default)
   pg_session.py    # the same store in Postgres: survives restarts, shared by workers (#169)
+  approvals.py     # held-for-approval turns (#174)
   pg_approvals.py  # held-for-approval turns in Postgres (#169, #174)
   taint.py         # source/sink model, propagation
-  classifiers/     # adapter interface + promptguard2.py, llmguard.py
-  policy.py        # risk score → action
+  classifiers/     # adapter interface + local.py (DeBERTa sidecar), promptguard.py, llmguard.py
+  policy.py        # features → risk score → action
+  routing.py       # (risk level, data class) → route
+  sensitive.py     # regex + Luhn detector for secrets and personal data (#181)
+  allowlist.py     # destination allowlist and user-named checks (#167, #212, #218)
+  inventory.py     # declared tool inventory (#176)
+  identity.py      # per-agent identity from LiteLLM virtual keys (#148)
 corpus/            # scenarios/*.yaml, schema.json, taxonomy map
 harness/           # mock tools / MCP server, agent driver, runner
 eval/              # metrics, notebooks, figures
+demo/              # tool-calling agent, UI, tool service, runbooks
+infra/             # AWS deployment (Terraform)
+scripts/           # setup, demo helpers, CloudWatch decision watcher
 docs/adr/          # architecture decision records
 docs/paper/
-deploy/            # docker-compose, litellm config
+deploy/            # docker-compose, litellm config, policy, classifier sidecar
 tests/
 ```
 
