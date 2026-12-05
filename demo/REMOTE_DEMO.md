@@ -128,6 +128,12 @@ public IP.
 scripts/aws_dryrun.sh watch     # one line per decision: time, agent, phase, action, risk, rules
 ```
 
+Or, with colours for approved and denied sends, from the repo root (needs the AWS CLI and a profile that can read the log group):
+
+```bash
+make watch-decisions ARGS="--profile <your-profile> --since 30m"   # log group defaults to /ecs/securelitellm-dryrun
+```
+
 Or in the console: CloudWatch -> Live Tail -> log group
 `/ecs/securelitellm-dryrun`, filter `"action"`. Logs Insights, per participant:
 

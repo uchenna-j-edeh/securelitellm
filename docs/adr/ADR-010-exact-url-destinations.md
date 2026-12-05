@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (#218) |
+| **Status** | Accepted (#218): implemented in #229 and #230, merged 2026-11-10 |
 | **Date** | 2026-11-08 |
 
 ## Problem

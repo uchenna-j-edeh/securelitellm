@@ -59,10 +59,14 @@ in both routing modes.
   session with its leading user message, as a real agent's first request
   would), and the e2e tests were updated.
 - Owner binding uses LiteLLM's hashed API key. It only separates agents once
-  each has its own virtual key (#148); today all callers share the master key.
-- The store is still in memory: a proxy restart forgets every session, so
-  in-flight runs are rejected as unknown and must start over — fail-closed.
-  Persistence (Postgres, with a cache in front) is #169.
+  each has its own virtual key (#148). *Update 2026-11-16:* per-agent keys
+  shipped in #236; with `ROUTER_REQUIRE_AGENT_KEY=true` the master key can no
+  longer send model requests.
+- The store was in memory: a proxy restart forgot every session, so in-flight
+  runs were rejected as unknown and had to start over — fail-closed.
+  *Update 2026-11-17:* `SESSION_STORE=postgres` (#169, merged in #239) keeps
+  sessions, and expired-ID tombstones, across restarts and replicas, still keyed
+  by `SHA-256(id)`. The planned cache in front was dropped by decision (no Redis).
 - Measured overhead: ~2 µs to issue an ID, ~1 µs per request to hash, look up,
   and check the owner — negligible next to the classifier call.
 - The proxy must be served over TLS in deployment, as NIST requires for

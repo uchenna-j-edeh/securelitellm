@@ -24,3 +24,7 @@ Session = one agent run. The proxy issues the session ID at the start of each ru
 - Taint state is scoped to a single goal → fewer false positives from cross-task bleed.
 - The multi-run exfiltration scenario (taint in run 1, sink in run 2) is explicitly **out of scope** per the threat model (ADR-005).
 - The agent framework or harness must carry the issued ID between requests; the router cannot derive it from LLM content alone.
+
+## Update (2026-12-04)
+
+The scope is unchanged. Where sessions live has changed: with `SESSION_STORE=postgres` (#169, merged in #239) a session survives a proxy restart and is shared by every worker and replica, and it still ends after 30 minutes idle. The AWS deployment runs this way. The default store is still in memory. See [ADR-008](ADR-008-proxy-issued-session-ids.md) and the README's *Persistent session store* section.
