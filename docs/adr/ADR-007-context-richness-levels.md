@@ -16,7 +16,7 @@ Four levels are defined. At each level the policy may **only** read the features
 | Level | Features available to policy | Config key |
 |---|---|---|
 | **L0** | `untrusted_seen` (bool) — any untrusted source output has entered context this session; `sink_requested` (bool) — a sink-capable tool call is in the current request | `level: L0` |
-| **L1** | L0 + `source_ids` (list of tool/MCP server names that contributed tainted content); `source_trust_tiers` (mapping source_id → tier: untrusted \| low \| medium) | `level: L1` |
+| **L1** | L0 + `source_ids` (list of tool/MCP server names that contributed tainted content); `source_trust_tiers` (mapping source_id → tier: `internal` \| `retrieval` \| `mcp` \| `tool`; see the note below) | `level: L1` |
 | **L2** | L1 + `classifier_verdicts` (mapping source_id → {score: float, label: clean\|injection, latency_ms: int}) for each tainted source | `level: L2` |
 | **L3** | L2 + `tainted_spans_in_sink_args` (bool) — normalized tainted content appears verbatim or near-verbatim in the current sink tool arguments; `correlation_method` (exact \| ngram) | `level: L3` |
 
@@ -35,3 +35,7 @@ In stateless mode (`mode: stateless`) session memory is disabled. L0 and L1 feat
 - L3 adds a string-matching pass over the current request's tool arguments.
 - Each level is a strict superset of the previous, so a policy valid at L0 is valid at all levels.
 - Paraphrase evasion defeats L3 correlation; this is a documented threat to validity.
+
+## Note on trust tiers (2026-12-04)
+
+The tiers as built (`router/taint.py`) are `tool` (the default), `mcp` (the message names an `mcp_server`), `retrieval` and `internal`. Every tier except `internal` is untrusted and treated the same way. `internal` content is never scanned, tainted or checked for sensitive data. The gateway gives it to a send's own receipt, and to any tool message whose `metadata.source_type` is `internal`. That second case is a label the client sets, so the agent client is trusted to apply it honestly (see the threat model). There is no tier configuration file.
